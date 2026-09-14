@@ -6,13 +6,14 @@ Screenshot Service
 import os
 import logging
 import base64
+import hashlib
 import ipaddress
 import socket
 from typing import Optional
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field
 import uvicorn
 
@@ -100,12 +101,54 @@ class ScreenshotRequest(BaseModel):
     height: int = Field(default=720, ge=240, le=SCREENSHOT_MAX_HEIGHT, description="浏览器视口高度")
     full_page: bool = Field(default=False, description="是否截取整页")
     delay_ms: int = Field(default=1000, ge=0, le=SCREENSHOT_MAX_DELAY_MS, description="页面加载后额外等待毫秒数")
+    expected_report_date: Optional[str] = None
+    expected_run_id: Optional[str] = None
+    ready_timeout_ms: int = Field(default=90000, ge=1000, le=300000)
 
 
 class ScreenshotResponse(BaseModel):
     status: str
     image_base64: Optional[str] = None
     detail: Optional[str] = None
+    report_date: Optional[str] = None
+    run_id: Optional[str] = None
+    row_count: Optional[int] = None
+    sha256: Optional[str] = None
+    byte_count: Optional[int] = None
+
+
+def validate_report_state(state: dict, req: ScreenshotRequest) -> None:
+    if state.get('state') != 'ready':
+        raise HTTPException(status_code=422, detail='Report is not ready')
+    if state.get('report_date') != req.expected_report_date:
+        raise HTTPException(status_code=422, detail='Report date mismatch')
+    if not state.get('run_id') or state.get('run_id') != req.expected_run_id:
+        raise HTTPException(status_code=422, detail='Report run mismatch')
+    if int(state.get('row_count') or 0) <= 0:
+        raise HTTPException(status_code=422, detail='Report has no rows')
+
+
+async def wait_report_ready(page, req: ScreenshotRequest) -> dict:
+    await page.wait_for_function("""() => {
+        const el = document.querySelector('[data-report-state]');
+        return el && ['ready', 'error'].includes(el.dataset.reportState);
+    }""", timeout=req.ready_timeout_ms)
+    state = await page.locator('[data-report-state]').evaluate("""el => ({
+        state: el.dataset.reportState, report_date: el.dataset.reportDate,
+        run_id: el.dataset.reportRunId, row_count: Number(el.dataset.reportRowCount)
+    })""")
+    validate_report_state(state, req)
+    await page.evaluate("""async () => {
+        await document.fonts.ready;
+        await Promise.all(Array.from(document.images).map(img =>
+            img.complete ? Promise.resolve() : new Promise(resolve => {
+                img.onload = resolve; img.onerror = resolve;
+            })));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }""")
+    # Allow chart animations to settle after the verified data render.
+    await page.wait_for_timeout(1000)
+    return state
 
 
 class HealthResponse(BaseModel):
@@ -118,8 +161,16 @@ def health():
 
 
 @app.post("/screenshot", response_model=ScreenshotResponse)
-async def screenshot(req: ScreenshotRequest):
+async def screenshot(req: ScreenshotRequest, x_screenshot_key: Optional[str] = Header(default=None)):
     validate_url(req.url)
+    guarded = bool(req.expected_report_date or req.expected_run_id)
+    if guarded and not (req.expected_report_date and req.expected_run_id):
+        raise HTTPException(status_code=422, detail='Expected date and run ID are both required')
+    required_key = os.getenv('SCREENSHOT_REPORT_API_KEY', '')
+    if guarded and required_key:
+        import hmac
+        if not hmac.compare_digest(x_screenshot_key or '', required_key):
+            raise HTTPException(status_code=401, detail='Invalid screenshot credential')
 
     try:
         from playwright.async_api import async_playwright
@@ -137,18 +188,28 @@ async def screenshot(req: ScreenshotRequest):
         page = await browser.new_page(viewport={"width": req.width, "height": req.height})
 
         try:
-            await page.goto(req.url, wait_until="domcontentloaded", timeout=SCREENSHOT_TIMEOUT * 1000)
-            await page.wait_for_timeout(req.delay_ms)
+            response = await page.goto(req.url, wait_until="domcontentloaded", timeout=SCREENSHOT_TIMEOUT * 1000)
+            if response is not None and response.status >= 400:
+                raise HTTPException(status_code=422, detail='Report page request failed')
+            state = {}
+            if guarded:
+                import asyncio
+                state = await asyncio.wait_for(wait_report_ready(page, req), req.ready_timeout_ms / 1000 + 10)
+            else:
+                await page.wait_for_timeout(req.delay_ms)
 
             screenshot_bytes = await page.screenshot(full_page=req.full_page)
             image_base64 = base64.b64encode(screenshot_bytes).decode("utf-8")
 
-            logger.info(f"Screenshot captured: {req.url} ({len(screenshot_bytes)} bytes)")
-            return ScreenshotResponse(status="ok", image_base64=image_base64)
+            logger.info('Screenshot captured: host=%s bytes=%s guarded=%s', urlparse(req.url).hostname, len(screenshot_bytes), guarded)
+            return ScreenshotResponse(status="ok", image_base64=image_base64,
+                report_date=state.get('report_date'), run_id=state.get('run_id'),
+                row_count=state.get('row_count'), byte_count=len(screenshot_bytes),
+                sha256=hashlib.sha256(screenshot_bytes).hexdigest())
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"Screenshot failed for {req.url}: {e}")
+            logger.error('Screenshot failed: host=%s error_type=%s', urlparse(req.url).hostname, type(e).__name__)
             raise HTTPException(status_code=500, detail="Screenshot failed")
         finally:
             await browser.close()

@@ -17,6 +17,7 @@
 | 主题 | 目录 | 说明 |
 |------|------|------|
 | n8n 服务器运维 | `topics/n8n/` | Docker Compose 升级、备份、代理、回滚、健康检查 |
+| n8n 调查与迁移 | `topics/n8n/workflow-migration.md` | 实际 API 用法、execution 节点取证、秘密处理、停用/恢复与跨项目交接 |
 | Exchange EWS | `topics/exchange/` | 自建 Exchange 连接、查询优化、附件下载、超时配置 |
 | 飞书多维表格 | `topics/feishu/` | Token、API、权限、踩坑 |
 | SAP SOAP RFC | `topics/sap/` | SOAP XML、GUID、认证、响应解析 |
@@ -29,6 +30,7 @@
 | metal-price-sync | `workflows/metal-price-sync/` | 8769 | 金属价格同步服务 |
 | exchange-rate-sync | `workflows/exchange-rate-sync/` | 8770 | CFETS 人民币汇率中间价抓取与标准化服务 |
 | old-erp-sync | `workflows/old-erp-sync/` | - | 老 ERP → 飞书流程 |
+| 品质日报飞书推送 | `workflows/quality-daily-feishu/` | - | 原 n8n 发送已暂停，NexCore 接管；截图服务继续复用 |
 
 ### 通用服务
 
@@ -65,10 +67,14 @@
   - `POST /query`：执行受控 SQL 查询，返回 `data / total / columns`
 
 - `screenshot-service` (`services/screenshot-service/`)
+  - 接口/跨项目权威说明：`services/screenshot-service/README.md`
   - Base URL: `http://10.142.1.135:8767`
   - `GET /health`：服务健康检查
   - `POST /screenshot`：输入 `url/width/height/full_page/delay_ms`，返回 `image_base64`
   - 用途：给大屏、查询页、报表页截图，后续节点再上传飞书图片并发消息
+  - NexCore 报表推送可传 `expected_report_date`、`expected_run_id`，等待
+    `[data-report-state=ready]` 并校验日期、运行版本、行数；错误或超时不得返回成功图。
+    该模式使用环境变量 `SCREENSHOT_REPORT_API_KEY` 和请求头 `X-Screenshot-Key`。
   - 限制：仅允许 `http/https`，默认禁止内网地址；可通过 `SCREENSHOT_ALLOWED_PRIVATE_HOSTS` 白名单放行指定内网 host/IP；当前默认使用服务器 Chromium
 
 #### Workflow 专用服务

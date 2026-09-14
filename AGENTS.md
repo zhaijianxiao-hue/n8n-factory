@@ -174,6 +174,13 @@ These values are intentionally repeated here so a new session can immediately in
 
 ## Practical Rules For New n8n Work
 
+- For workflow investigation or migration to NexCore, read
+  `topics/n8n/workflow-migration.md`. The verified project-local skill is
+  `.opencode/skill/n8n/SKILL.md` when the historical global skill path is absent.
+- Treat the existing dry-run helper as an execution request with potential side
+  effects, not a read-only diagnostic. Use historical execution includeData for
+  investigation, redact credential-bearing parameters, and GET-verify lifecycle changes.
+
 - For all real n8n operations, use the `n8n` skill first.
 - Root `.env.local` stores the live local-only credentials for this workspace.
 - Important environment naming mismatch:
