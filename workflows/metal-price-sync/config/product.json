@@ -8,7 +8,7 @@
   "input": {
     "type": "http",
     "sources": [
-      "http://www.huangjinjiage.cn/quote/119023.html",
+      "https://www.huangjinjiage.cn/quote/119023.html",
       "https://www.jinritongjia.com/hutong/"
     ]
   },

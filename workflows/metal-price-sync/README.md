@@ -88,7 +88,7 @@ curl http://localhost:8769/prices/latest
 ## 数据源
 
 **黄金：**
-- URL: http://www.huangjinjiage.cn/quote/119023.html
+- URL: https://www.huangjinjiage.cn/quote/119023.html
 - 方法: HTTP GET + HTML解析
 - 单位: 元/克
 

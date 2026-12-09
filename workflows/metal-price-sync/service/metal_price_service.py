@@ -22,7 +22,7 @@ REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT_SECONDS", "30"))
 USER_AGENT = os.getenv("USER_AGENT", "metal-price-sync/0.1.0")
 
 GOLD_SOURCE_URL = os.getenv(
-    "GOLD_SOURCE_URL", "http://www.huangjinjiage.cn/quote/119023.html"
+    "GOLD_SOURCE_URL", "https://www.huangjinjiage.cn/quote/119023.html"
 )
 COPPER_SOURCE_URL = os.getenv(
     "COPPER_SOURCE_URL", "https://www.jinritongjia.com/d/tong.js"

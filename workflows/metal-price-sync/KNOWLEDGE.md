@@ -53,7 +53,7 @@ n8n 检查结果
 ## 数据源
 
 **黄金**:
-- URL: `http://www.huangjinjiage.cn/quote/119023.html`
+- URL: `https://www.huangjinjiage.cn/quote/119023.html`
 - 方法: HTTP GET + BeautifulSoup HTML 解析
 - 单位: 元/克 → 标准化为 `g`
 
