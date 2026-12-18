@@ -1,0 +1,3 @@
+# Internal migration records and filled workbooks stay local.
+*
+!.gitignore
