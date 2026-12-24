@@ -29,6 +29,7 @@
 | metal-price-sync | `workflows/metal-price-sync/` | 8769 | 金属价格同步服务 |
 | exchange-rate-sync | `workflows/exchange-rate-sync/` | 8770 | CFETS 人民币汇率中间价抓取与标准化服务 |
 | old-erp-sync | `workflows/old-erp-sync/` | - | 老 ERP → 飞书流程 |
+| 工厂运营监控看板飞书推送 | `workflows/factory-board-feishu/` | 18767 | 工作流 `6WfpOGzYTHss6BF5` 每天北京时间 12:00 通过 Docker 网桥调用 `factory-board-render.service` 的 `POST /factory-board`，截取昨日看板，手动入口仅发测试群。 |
 
 ### 通用服务
 
