@@ -25,7 +25,8 @@ def code(name, script, x):
     return node(name, "code", 2, {"jsCode": script}, x)
 
 
-def build(sender, credential, endpoint, origin, test_chat, *, preview=True, production_chat=None):
+def build(sender, credential, endpoint, origin, test_chat, *, preview=True,
+          production_chat=None, second_chat=None):
     """A production route is absent from the test graph, including on manual replay."""
     if (not sender.get("active") or sender["id"] != SENDER
             or sender["versionId"] != sender["activeVersionId"]
@@ -40,6 +41,10 @@ def build(sender, credential, endpoint, origin, test_chat, *, preview=True, prod
         if production_chat == test_chat or not re.fullmatch(r"oc_[a-f0-9]{32}", production_chat):
             raise ValueError("Invalid production chat")
         routes["production"] = production_chat
+    if second_chat is not None:
+        if (not production_chat or second_chat in routes.values()
+                or not re.fullmatch(r"oc_[a-f0-9]{32}", second_chat)):
+            raise ValueError("Invalid second production chat")
     if credential["type"] != "httpHeaderAuth" or not credential["id"]:
         raise ValueError("Missing display credential")
     nodes = [
@@ -85,6 +90,7 @@ return [{json:{title,route,chat:chats[route],url:r.url,image:r.image_base64,
         # Reuse only the reviewed transport, never its production destination map.
         for source in sender["nodes"][2:-1]:
             item = copy.deepcopy(source)
+            item.pop("onError", None)
             if item["name"] == "生成群卡片":
                 # Append the factory-only note before the shared sender serializes the card.
                 script = item["parameters"]["jsCode"]
@@ -97,15 +103,40 @@ return [{json:{title,route,chat:chats[route],url:r.url,image:r.image_base64,
 });
 """
                 item["parameters"]["jsCode"] = script.replace(marker, footer + marker)
+            if item["name"] == "按群 ID 发送" and second_chat:
+                # Duplicate only the final payload, after rendering and image upload.
+                split = "const second = " + json.dumps(second_chat) + ";\n" + """
+const p = $('核对目标').first().json, card = $input.first().json;
+if (card.receive_id !== p.chat || card.uuid !== p.uuid) throw Error('Invalid recipient');
+if (p.route === 'test') return [{json:card}];
+if (p.route !== 'production' || second === p.chat) throw Error('Invalid production route');
+return [{json:card}, {json:{...card,receive_id:second,uuid:p.uuid+'-2'}}];"""
+                nodes.append(code("按投递环境分群", split, (len(nodes)-1)*250))
+                # Attempt both deliveries. The final node rejects partial or ambiguous results.
+                item["onError"] = "continueRegularOutput"
             item["position"] = [(len(nodes)-1)*250, 0]
-            item.pop("onError", None)
             nodes.append(item)
-        nodes.append(code("核对发送回执", """
+        receipt = """
 const r=$input.first().json, p=$('核对目标').first().json;
 if (r.code!==0 || r.data?.chat_id!==p.chat || !r.data?.message_id)
   throw Error('Delivery unconfirmed. Check chat before retry.');
 return [{json:{status:'sent',message_id:r.data.message_id,route:p.route,
-  uuid:p.uuid,sha256:p.sha256}}];""", 250*(len(nodes)-1)))
+  uuid:p.uuid,sha256:p.sha256}}];"""
+        if second_chat:
+            receipt = """
+const p = $('核对目标').first().json;
+const requests = $('按投递环境分群').all(), replies = $input.all();
+const receipts = requests.map(({json:q}) => {
+  const response = replies.find(({json:r}) => r.code===0 && r.data?.chat_id===q.receive_id);
+  return {json:{status:'sent',message_id:response?.json.data.message_id,route:p.route,
+                uuid:q.uuid,sha256:p.sha256}};
+});
+const missing = receipts.filter(i=>!i.json.message_id).map(i=>i.json.uuid);
+if (missing.length || replies.length!==requests.length ||
+    new Set(receipts.map(i=>i.json.message_id)).size!==requests.length)
+  throw Error('Check individual deliveries before retry: '+(missing.join(',') || 'ambiguous receipts'));
+return receipts;"""
+        nodes.append(code("核对发送回执", receipt, 250*(len(nodes)-1)))
     edges = {}
     for i, n in enumerate(nodes[:-1]):
         dest = nodes[max(2, i+1)]["name"]

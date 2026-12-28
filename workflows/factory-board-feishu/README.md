@@ -6,11 +6,14 @@ n8n 工作流 `6WfpOGzYTHss6BF5`。2026-12-24 完成隔离测试，首次正式�
 
 2026-12-24 中午推送后已发布 `c183861a`。按测试群验收的样式，长图下方按钮改为「查看详情」，按钮下方居中显示灰色小字「需使用公司内网」。保留原日期链接、群映射与调度。12 月 24 日不补发，新版首次定时为 12 月 25 日 12:00。
 
+2026-12-28 发布 `0eb073f0`，每日 12:00 向两个正式群各发一张相同卡片，手动入口仍只发测试群。已核实机器人在两个正式群内，并用只读入群查询和模拟回执验证双群分流。
+
 - 统计日取北京时间昨日。按方案 A，页面已渲染就按原样发送，不因部分发布或缺指标延迟。展示链接固定统计日，按钮打开的是该日最新页面。
 - `factory_render.py` 接受 `POST /factory-board?report_date=YYYY-MM-DD`。仅允许 n8n 容器来源，目标来自受控的 `FACTORY_ORIGIN`，只读固定看板。页面 ready、业务日、生成时间、表格、图表与末区验过后才返回 PNG 和链接。
 - 展示令牌使用 n8n 受限 HTTP Header 凭证注入，凭证名 `Factory board - display (n8n host only)`。执行数据包含展示地址、图片和飞书令牌，禁止保存或输出原始数据。飞书卡片关闭转发，链接仍需按持有者可访问的敏感信息管理。
 - 用项目 n8n 技能读取 `workflow.SENDER` 的发布版本和凭证引用，调用 `workflow.build(sender, credential, endpoint, origin, test_chat)` 构造不含发件节点的预览图。若投递模板变化需先复查；按节点摘要锁定已验证版本。验证结构并读回节点、连接和禁用状态后，获准实发才传 `preview=False`。测试图不传 `production_chat`。
-- 正式配置使用 `preview=False` 和独立的 `production_chat`。正式入口需同时命中定时触发器与 production 执行模式。每次改动使用项目 n8n 技能核对发布与保存版本、节点、连接、群映射和时区。发送请求按环境与业务日生成 UUID。回执必须同时匹配目标和消息 ID，超时或结果不明先查群，不能自动补发。
+- 双群正式配置使用 `preview=False`，原群传 `production_chat`，新增群传 `second_chat`，两者与测试群必须各不相同。省略 `second_chat` 会恢复单群模式。正式入口需同时命中定时触发器与 production 执行模式。每次改动使用项目 n8n 技能核对发布与保存版本、节点、连接、群映射和时区。
+- 每次只截图、上传一次，生成卡片后再按群分发。原群请求 UUID 保持不变，第二群追加 `-2`。按群 ID 匹配回执并校验消息 ID 不重复。某一群失败或结果不明时先核对各群收件，禁止直接重跑整个流程。
 - 本地测试使用 `python -m pytest -q workflows/factory-board-feishu`，需要 Node.js、FastAPI 和 Playwright。
 
 ## 持久截图服务
